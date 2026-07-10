@@ -1,0 +1,162 @@
+#!/bin/bash
+
+# file: run_compile_module_logger
+#
+# MIT License
+# Copyright (c) 2026 Open EDA Framework
+# SPDX-License-Identifier: MIT
+# See LICENSE.txt file for full license text
+
+set -euo pipefail
+
+
+
+# ------------------------------------------------------------
+# --- early validation / source ------------------------------
+if [[ -z "${TOOLS_ADMIN_BUILD_COMMON}" ]]; then
+    echo "❌ ERROR: One or more required environment variables are not set. ❌"
+    echo "    TOOLS_ADMIN_BUILD_COMMON = ${TOOLS_ADMIN_BUILD_COMMON:-NOT_SET}"
+    exit
+fi
+
+
+source "$TOOLS_ADMIN_BUILD_COMMON/src_build_env_setup.bash"
+
+
+if [[     -z "${TOOLS_ADMIN}"              ]] \
+    || [[ -z "${TOOLS_TARGET}"             ]] \
+    || [[ -z "${tools_hier_extra}"         ]] \
+    || [[ -z "${DISTRO}"                   ]]; then
+    echo "❌ ERROR: One or more required environment variables are not set. ❌"
+    echo "    TOOLS_TARGET             = ${TOOLS_TARGET:-NOT_SET}"
+    echo "    TOOLS_ADMIN              = ${TOOLS_ADMIN:-NOT_SET}"
+    echo "    tools_hier_extra         = ${tools_hier_extra:-NOT_SET}"
+    echo "    DISTRO                   = ${DISTRO:-NOT_SET}"
+    exit 1
+fi
+
+
+source ./source_common_setup
+
+
+# ------------------------------------------------------------
+# --- target path collision ----------------------------------
+if [[ -d "${target_path}" ]] && [[ -f "${target_path}/bin/${program_name}" ]]; then
+    echo "💥 Target already exists and appears to be installed. 💥"
+    echo "Refusing to overwrite target_path."
+    echo "${target_path}"
+    exit 1
+fi
+
+
+# ------------------------------------------------------------
+# check if we're in the build_path
+# ------------------------------------------------------------
+if [ ! "$PWD" = "$build_path" ]; then
+    echo "------------------------------------------------------------"
+    echo "you are NOT in the build path.  CWD & build_path should be the same."
+    echo "build_path       = "${build_path}
+    echo "cwd              = "${cwd}
+    echo "------------------------------------------------------------"
+fi
+
+
+# # ------------------------------------------------------------
+# # -- untar ---------------------------------------------------
+# if [[ ! -d ${program_untar_path} ]]; then
+#     {
+# 	echo "untar source file: ${program_src_pathfile}"
+# 	echo "------------------------------------------------------------"
+# 	program_untar_status=0
+# 	if tar xvzf "${program_src_pathfile}"
+# 
+# 	then
+# 	    program_untar_status=0
+# 	else
+# 	    program_untar_status=$?
+# 	    echo "------------------------------"
+# 	    echo "❌ Error with untar"
+# 	    echo "   tar xvzf ${program_src_pathfile}"
+# 	    echo "------------------------------------------------------------"
+# 	    exit 1
+# 	fi
+# 	echo "------------------------------------------------------------"
+# 	    
+#     } 2>&1 | tee "${log_path}/program_untar.log"
+# fi
+
+# ------------------------------------------------------------
+# --- module_logger compile path -----------------------------
+if [[ ! -d "${program_compile_path}" ]]; then
+    {
+	echo "creating compile_path: ${program_compile_path}"
+	if mkdir "${program_compile_path}"
+
+	then
+	    echo "creating compile_path: ${program_compile_path}"
+	    echo "compile_path created:  ${program_compile_path}"
+
+	else
+	    echo "------------------------------"
+	    echo "❌ ${program_compile_path} - issues with creation."
+	    echo "mkdir ${program_compile_path}"
+	    echo "------------------------------"
+
+	fi
+	
+    } 2>&1 | tee "${log_path}/mkdir_program_compile_path.log"
+
+else
+    {
+	echo "program_compile_path exists:  ${program_compile_path}"
+    } | tee "${log_path}/mkdir_program_compile_path.log"
+
+fi
+
+
+# ------------------------------------------------------------
+# --- cd compile path ----------------------------------------
+cd "${program_compile_path}"
+
+
+# ------------------------------------------------------------
+# --- build/compile/install commands -------------------------
+{
+    echo "------------------------------------------------------------"
+    echo "Starting module_logger compilation"
+    echo "Source: ${program_compile_path}/module_logger.cpp"
+    echo "Target binary: ${target_path}/bin/module-logger"
+    echo "------------------------------------------------------------"
+
+    # Create target bin directory
+    mkdir -p "${target_path}/bin"
+
+    # Compile with your standard strict flags
+    g++ -std=c++20 \
+        -Wall -Wextra -Wpedantic -Werror \
+	-static-libstdc++                \
+	-static-libgcc                   \
+	-O2                              \
+        -o "${program_compile_path}/module-logger" \
+        "${build_path}/module_logger.cpp"
+
+    # THIS should already be set by gcc-<version> modulefile
+    # 
+    #     -O2 -march=x86-64-v2 \
+
+    
+    # Verify binary exists and is executable
+    if [[ ! -f "${program_compile_path}/module-logger" ]]; then
+        echo "❌ Compilation failed - binary not found"
+        exit 1
+    fi
+
+    # Install binary
+    install -m 0750 "${program_compile_path}/module-logger" "${target_path}/bin/module-logger"
+
+    echo "✅ Compilation and install successful"
+    echo "Binary: ${target_path}/bin/module-logger"
+    ls -l "${target_path}/bin/module-logger"
+
+} 2>&1 | tee "${log_path}/compile_module_logger.log"
+
